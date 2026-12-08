@@ -1,0 +1,1 @@
+Source: github.com/tunaria/NMS-Release Release-NMS-Client @ 6520c883 (MIT). Crystal Quest changes are in git history.
