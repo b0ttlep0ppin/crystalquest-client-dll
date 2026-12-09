@@ -619,12 +619,24 @@ VOID UpdateMQ2SpawnSort()
     {
         LastTarget=((PSPAWNINFO)pTarget)->SpawnID;
         // Crystal Quest 2026-12-09 (user: a targeted Hardcore + Self-Found player blinked blue, not yellow): the
-        // client's own target tint blinks in the stock colors, so a spawn with a Crystal Quest color blinks between
-        // that color and white instead.
+        // client's own target tint uses the stock colors, so a spawn with a Crystal Quest color gets the client's own
+        // target effect in its color instead. That effect (EQPlayer::SetNameSpriteTint, 0x58C29B) fades each channel
+        // from white back to the color over 11 steps, one step per call (counter 0..10 at 0xE64188):
+        // channel = 255 - ((255 - channel) / 10) * step. The user saw a different rate with a 500 ms blink.
         const DWORD cqColor = CQ_CustomNameColor((PSPAWNINFO)pTarget);
         if (cqColor && gMQCaptions)
         {
-            DWORD shown = ((GetTickCount() / 500) % 2) ? cqColor : 0xFFFFFFFF;
+            static int s_cqTargetStep = 0;
+            DWORD shown = cqColor & 0xFF000000;
+            for (int shift = 0; shift <= 16; shift += 8)
+            {
+                const int c = (int)((cqColor >> shift) & 0xFF);
+                int v = 255 - ((255 - c) / 10) * s_cqTargetStep;
+                if (v < 0)
+                    v = 0;
+                shown |= (DWORD)v << shift;
+            }
+            s_cqTargetStep = (s_cqTargetStep == 10) ? 0 : s_cqTargetStep + 1;
             DebugTry(((CActorEx *)((PSPAWNINFO)pTarget)->pcactorex)->SetNameColor(shown));
         }
         else
