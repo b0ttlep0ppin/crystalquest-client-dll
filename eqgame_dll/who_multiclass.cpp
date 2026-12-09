@@ -76,12 +76,36 @@ static const char* s_classNames[] = {
 
 static constexpr int s_numClasses = 16;
 
+// Crystal Quest: FF job names by EQ class id (1-based).
+static const char* s_cqWhoJobNames[] = {
+    "Dragoon", "Engineer", "Paladin", "Ninja", "Dark Knight", "Red Mage", "Martial Artist", "Dancer",
+    "Thief", "Beast Master", "White Mage", "Black Mage", "Summoner", "Time Mage", "Blue Mage", "Samurai",
+};
+
+// Crystal Quest: main/sub encoding the world server will send in the /who class field:
+// bit 31 set, main class in bits 0-7, sub class in bits 8-15, sub level in bits 16-23.
+static constexpr uint32_t CQ_WHO_MAINSUB_FLAG = 0x80000000u;
+
 // Standard EQ class IDs (1-based) → name
 static const char* GetSingleClassName(uint32_t classId)
 {
     if (classId >= 1 && classId <= 16)
-        return s_classNames[classId - 1];
+        return s_cqWhoJobNames[classId - 1];
     return "Unknown";
+}
+
+// Crystal Quest: "White Mage/Dragoon 10" from the main/sub encoding above.
+static std::string DecodeMainSub(uint32_t v)
+{
+    uint32_t main = v & 0xFF, sub = (v >> 8) & 0xFF, sub_level = (v >> 16) & 0xFF;
+    std::string s = GetSingleClassName(main);
+    if (sub >= 1 && sub <= 16) {
+        s += "/";
+        s += GetSingleClassName(sub);
+        if (sub_level > 0)
+            s += " " + std::to_string(sub_level);
+    }
+    return s;
 }
 
 // Decode a class bitmask into "Class1/Class2/Class3" format
@@ -302,11 +326,15 @@ bool WhoMulticlass::HandleWhoResponse(const void* buffer, uint32_t size)
         // --- Format the output line ---
         const char* raceName = GetRaceName(race);
 
+        // Crystal Quest: our world sends a plain class id (1-16), or the main/sub encoding. NMS read any
+        // value with 2+ bits set as a class bitmask, which turned class 11 (White Mage) into three classes.
         std::string classStr;
-        if (IsMulticlass(classValue))
-            classStr = DecodeClassBitmask(classValue);
+        if (classValue & CQ_WHO_MAINSUB_FLAG)
+            classStr = DecodeMainSub(classValue);
         else if (classValue >= 1 && classValue <= 16)
             classStr = GetSingleClassName(classValue);
+        else if (IsMulticlass(classValue))
+            classStr = DecodeClassBitmask(classValue);
         else if (classValue != 0)
             classStr = DecodeClassBitmask(classValue);  // Single class as bitmask
         else

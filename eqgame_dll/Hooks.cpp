@@ -350,6 +350,9 @@ DETOUR_TRAMPOLINE_EMPTY(
 	class CXStr* __fastcall CListWnd__GetItemText_Trampoline(CListWnd*, void*, CXStr*, int, int)
 );
 
+// Crystal Quest: NMS's character-select list rewrite needs their custom XML; off with the stock UI.
+static constexpr bool CQ_CUSTOM_CHARSELECT_LIST = false;
+
 // CListWnd::SetColumnJustification detour to fix text alignment
 #define CListWnd__SetColumnJustification_x 0x853F10
 using SetColumnJustification_t = void(__fastcall*)(CListWnd*, void*, int, int);
@@ -411,7 +414,7 @@ static void RestoreBagNoDropState()
 
 static void __fastcall CListWnd__SetColumnJustification_Detour(CListWnd* pList, void* pEdx, int col, int justify)
 {
-	if (pList && (col == 2 || col == 3)) {
+	if (CQ_CUSTOM_CHARSELECT_LIST && pList && (col == 2 || col == 3)) {
 		CXMLData* pXml = pList->GetXMLData();
 		char szScreenID[256] = { 0 };
 		if (pXml) GetCXStr(pXml->ScreenID.Ptr, szScreenID, 256);
@@ -676,7 +679,10 @@ static class CXStr* __fastcall CListWnd__GetItemText_Detour(CListWnd* pList, voi
 			char szScreenID[256] = { 0 };
 			if (pXml) GetCXStr(pXml->ScreenID.Ptr, szScreenID, 256);
 
-			if (szScreenID[0] != 0 && _stricmp(szScreenID, "Character_List") == 0) {
+			// Crystal Quest: NMS ships a custom character-select XML (class icon columns 0-2, wide text column 3).
+			// We use the stock layout, where column 3 is the narrow level column, so this rewrite truncated the names.
+			// Disabled (CQ_CUSTOM_CHARSELECT_LIST) until we ship our own character-select XML.
+			if (CQ_CUSTOM_CHARSELECT_LIST && szScreenID[0] != 0 && _stricmp(szScreenID, "Character_List") == 0) {
 				if (col < 3) {
 					SetCXStr(&pOut->Ptr, "");
 					return pOut;
@@ -978,7 +984,9 @@ static bool __fastcall CanUseMemorizedSpellSlot_Detour(
 	void* pEdx,
 	int gem)
 {
-	return gem < 12;
+	// Crystal Quest: NMS opened all 12 gems here. Our extra gems unlock through play, so let the client's own
+	// count decide (under the Bard shell it counts gems like any caster).
+	return CanUseMemorizedSpellSlot_Trampoline(pThis, pEdx, gem);
 }
 
 // NMS: Hook for PcZoneClient::CanEquipItem to fix yellow tint on items in inventory when player is not the correct race or deity
@@ -1212,12 +1220,20 @@ BYTE GetSpoofClassForSkill(int skillId)
 	return 0;
 }
 
+// Crystal Quest: the server's list of skills this character may have (MQ2Labels.cpp, keys 203-206).
+extern bool CQ_ServerAllowsSkill(int skillId);
+
 // NMS: CSkillMgr::IsAvailable Detour
 static bool __fastcall CSkillMgr__IsAvailable_Detour(void* pThis, void* pEdx, int skillId)
 {
 	extern bool g_forceSkillAvailable;
 	if (g_forceSkillAvailable) {
 		return true;
+	}
+
+	// Crystal Quest: hide abilities neither the main nor the sub job has (the Bard shell's skill caps row holds them all).
+	if (!CQ_ServerAllowsSkill(skillId)) {
+		return false;
 	}
 
 	PCHARINFO2 pCI2 = GetCharInfo2();
@@ -1369,6 +1385,11 @@ static bool __fastcall NMS_doCombatAbility_Detour(void* pThis, void* pEdx, int s
 // NMS: CharacterZoneClient::HasSkill Detour
 static bool __fastcall CharacterZoneClient__HasSkill_Detour(void* pThis, void* pEdx, int skillId)
 {
+	// Crystal Quest: see CSkillMgr__IsAvailable_Detour.
+	if (!CQ_ServerAllowsSkill(skillId)) {
+		return false;
+	}
+
 	PCHARINFO2 pCI2 = GetCharInfo2();
 	if (pCI2 && skillId >= 0 && skillId < 100)
 	{

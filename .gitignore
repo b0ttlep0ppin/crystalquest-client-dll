@@ -1,0 +1,13 @@
+# build outputs
+Release/
+Debug/
+eqgame_dll/Release/
+eqgame_dll/Debug/
+*.pdb
+*.exp
+*.ilk
+*.obj
+*.tlog
+*.log
+.vs/
+*.user

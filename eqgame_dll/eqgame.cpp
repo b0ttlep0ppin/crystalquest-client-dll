@@ -692,12 +692,16 @@ void ProcessNMSCharSelect(char *buf, size_t size) {
 
     // Save multiclass bitmask and set overrides
     strncpy_s(g_CharSelectInfo[charIndex].Name, sizeof(g_CharSelectInfo[charIndex].Name), namePtr, 63);
-    g_CharSelectInfo[charIndex].Classes = *(uint32_t *)(pData + 243); // Deity field used for class bitmask
+    // Crystal Quest: our world server sends the real deity here, not a class bitmask, so leave the
+    // mask empty and let GetClassDesc_Detour fall back to the character's real class name.
+    g_CharSelectInfo[charIndex].Classes = 0;
     g_CharSelectInfo[charIndex].OriginalClass = pData[0]; // Save original class ID before overriding
 
-    // Override Class and ShroudClass to trigger GetClassDesc_Detour
-    pData[0] = (uint8_t)(200 + charIndex);
-    pData[6] = (uint8_t)(200 + charIndex);
+    // Crystal Quest: NMS rewrote Class and ShroudClass to 200 + slot here so GetClassDesc_Detour could show
+    // their multiclass list. The client also picks the class ICON from this byte, so the icons went blank.
+    // We keep the real class: CQ_ClassDesc already turns it into the FF job name.
+    // pData[0] = (uint8_t)(200 + charIndex);
+    // pData[6] = (uint8_t)(200 + charIndex);
 
     charIndex++;
     g_CharSelectCount = charIndex;
@@ -769,6 +773,8 @@ unsigned char __fastcall HandleWorldMessage_Trampoline(
     DWORD * con, DWORD edx, unsigned __int32 unk, unsigned __int16 opcode,
     char *buf, size_t size);
 
+void CQ_OnPlayerFlagsPacket(const char *buf, size_t size); // MQ2Spawns.cpp
+
 unsigned char __fastcall HandleWorldMessage_Detour(DWORD *con, DWORD edx,
                                                    unsigned __int32 unk,
                                                    unsigned __int16 opcode,
@@ -839,6 +845,9 @@ unsigned char __fastcall HandleWorldMessage_Detour(DWORD *con, DWORD edx,
       HandleWorldMessage_Trampoline(con, edx, unk, opcode, buf, size);
       return 1;
   }
+  case 0x1343: // Crystal Quest: Hardcore / Self-Found flags for name colors (MQ2Spawns.cpp)
+    CQ_OnPlayerFlagsPacket(buf, size);
+    return 1; // unknown to the native client
   case 0x1402: // OP_WaypointList
       WaypointsWnd::OnIncomingPacket(opcode, buf, size);
       return 1; // Suppress from native client
@@ -1273,6 +1282,29 @@ DETOUR_TRAMPOLINE_EMPTY(char *__fastcall GetClassDesc_Trampoline(void *thisPtr,
                                                                  void *edx,
                                                                  int classId));
 
+// Crystal Quest: FF job names wherever the client names a class (character select, inspect, target, ...).
+// Classes 1-16 are the player jobs; 20-35 are their guildmasters. Static strings, so two names asked for
+// in one sprintf never share a buffer.
+static const char *s_cqJobNames[16] = {
+    "Dragoon",  "Engineer",   "Paladin",   "Ninja",     "Dark Knight",  "Red Mage",
+    "Martial Artist", "Dancer", "Thief",   "Beast Master", "White Mage", "Black Mage",
+    "Summoner", "Time Mage",  "Blue Mage", "Samurai"};
+
+static char *CQ_ClassDesc(void *thisPtr, void *edx, int classId) {
+  static char s_cqGuildmasterNames[16][48];
+  static bool s_cqGuildmasterReady = false;
+  if (!s_cqGuildmasterReady) {
+    for (int i = 0; i < 16; ++i)
+      sprintf_s(s_cqGuildmasterNames[i], "%s Guildmaster", s_cqJobNames[i]);
+    s_cqGuildmasterReady = true;
+  }
+  if (classId >= 1 && classId <= 16)
+    return (char *)s_cqJobNames[classId - 1];
+  if (classId >= 20 && classId <= 35)
+    return s_cqGuildmasterNames[classId - 20];
+  return GetClassDesc_Trampoline(thisPtr, edx, classId);
+}
+
 static char *__fastcall GetClassDesc_Detour(void *thisPtr, void *edx,
                                             int classId) {
   if (classId >= 1000) {
@@ -1300,14 +1332,14 @@ static char *__fastcall GetClassDesc_Detour(void *thisPtr, void *edx,
     // Fall back to original single class description to prevent out-of-bounds crash
     uint32_t origClass = g_CharSelectInfo[slot].OriginalClass;
     if (origClass > 0 && origClass <= 16) {
-      return GetClassDesc_Trampoline(thisPtr, edx, origClass);
+      return CQ_ClassDesc(thisPtr, edx, origClass);
     }
     
     // Defensive safe fallback
     return GetClassDesc_Trampoline(thisPtr, edx, 1); // Warrior
   }
 
-  return GetClassDesc_Trampoline(thisPtr, edx, classId);
+  return CQ_ClassDesc(thisPtr, edx, classId);
 }
 
 void PatchSaveBypass() {}
@@ -1348,7 +1380,7 @@ void InitHooks() {
     InitializeMQ2Windows();
     InitializeMQ2Pulse();
     InitializeMQ2Spawns();
-    InitializeMapPlugin();
+    // InitializeMapPlugin(); // Crystal Quest: off, the map must not show NPC names (named / coffers)
     InitializeMQ2ItemDisplay();
     InitializeMQ2Labels();
   }
@@ -1401,9 +1433,10 @@ void InitHooks() {
     var = (((DWORD)0x0060A132 - 0x400000) + baseAddress);
     PatchA((DWORD*)var, "\x00", 1); 
 
-    // Patch 4: Activate AA Labels at level 1
-    var = (((DWORD)0x004A4589 - 0x400000) + baseAddress);
-    PatchA((DWORD*)var, "\x90\x90\x90\x90\x90\x90", 6);
+    // Patch 4 (NMS "Activate AA Labels at level 1") REMOVED by Crystal Quest 2026-12-09: 0x4A4589 is the
+    // `jl` after `cmp level, ALTABILITY.MinLevel` (+0x18) in the AA can-train check, so NOPing it made every
+    // rank look trainable whatever its level requirement (the server still refused the purchase).
+    // Patches 1-3 above are the AA exp slider fixes and stay.
   }
 
   DWORD var = (((DWORD)0x008C4CE0 - 0x400000) + baseAddress);
@@ -1946,7 +1979,7 @@ bool __cdecl MQ2Initialize() {
     InitializeMQ2Pulse();
     InitializeMQ2Commands();
     InitializeMQ2Windows();
-    InitializeMapPlugin();
+    // InitializeMapPlugin(); // Crystal Quest: off, the map must not show NPC names (named / coffers)
     // InitializeMQ2KeyBinds();
   }
 

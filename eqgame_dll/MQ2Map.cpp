@@ -256,7 +256,7 @@ public:
 
 DETOUR_TRAMPOLINE_EMPTY(DWORD CMyMapViewWnd::Constructor_Trampoline(class CXWnd *)); 
 
-bool Update=true;
+bool Update=false; // Crystal Quest: map plugin off (InitializeMapPlugin is not called), so it never collects spawns
 
 #ifndef ISXEQ
 // Called once, when the plugin is to initialize

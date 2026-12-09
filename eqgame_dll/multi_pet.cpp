@@ -491,6 +491,16 @@ void MultiPet::CyclePet() {
     // Unknown/stale UI pet -> start from the first pet
     size_t nextIndex = (currentIndex >= m_pets.size()) ? 0 : (currentIndex + 1) % m_pets.size();
 
+    // Crystal Quest (2026-12-08, user: /petcycle should switch focus on the server too): TARGET the next pet with
+    // EverQuest's own /target. Targeting one of your pets makes the server focus it (pet window, pet buffs, focused
+    // pet commands) and re-point the native window, so client and server stay in step. Rewriting PetID in client
+    // memory alone (below, the fallback) left commands going to the old pet.
+    PSPAWNINFO pNext = (PSPAWNINFO)GetSpawnByID(m_pets[nextIndex].spawnID);
+    if (pNext && cmdTarget) {
+        cmdTarget((PSPAWNINFO)pLocal, pNext->Name);
+        return;
+    }
+
     SetPetID(pLocal, static_cast<int>(m_pets[nextIndex].spawnID));
 }
 

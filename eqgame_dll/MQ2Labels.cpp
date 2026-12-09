@@ -10,6 +10,37 @@
 #include "core_log.h"
 
 
+// Crystal Quest: FF job codes by EQ class id, for the main/sub class label (e.g. "WHM/DRG10").
+static const char* CQ_JobCode[17] =
+{
+	"",     // 0 unused
+	"DRG",  // 1  Warrior      = Dragoon
+	"ENG",  // 2  Cleric       = Engineer
+	"PLD",  // 3  Paladin      = Paladin
+	"NIN",  // 4  Ranger       = Ninja
+	"DRK",  // 5  Shadowknight = Dark Knight
+	"RDM",  // 6  Druid        = Red Mage
+	"MNK",  // 7  Monk         = Martial Artist
+	"DNC",  // 8  Bard         = Dancer
+	"THF",  // 9  Rogue        = Thief
+	"BST",  // 10 Shaman       = Beast Master
+	"WHM",  // 11 Necromancer  = White Mage
+	"BLM",  // 12 Wizard       = Black Mage
+	"SMN",  // 13 Magician     = Summoner
+	"TIM",  // 14 Enchanter    = Time Mage
+	"BLU",  // 15 Beastlord    = Blue Mage
+	"SAM"   // 16 Berserker    = Samurai
+};
+
+// Crystal Quest stat keys sent in opcode 0x1338 beside NMS's own (which stop below eStatMax).
+static constexpr uint32_t CQ_KEY_MAIN_CLASS = 200;
+static constexpr uint32_t CQ_KEY_SUB_CLASS  = 201;
+static constexpr uint32_t CQ_KEY_SUB_LEVEL  = 202;
+// Skills the server lets this character have (cap > 0 for the main, or the sub at half level), 32 skill ids
+// per key: 203 = skills 0-31, 204 = 32-63, 205 = 64-95, 206 = 96-127.
+static constexpr uint32_t CQ_KEY_SKILLS_FIRST = 203;
+static constexpr uint32_t CQ_KEY_SKILLS_LAST  = 206;
+
 // NMS: 3-letter abbreviations
 static const char* ClassAbbr[17] =
 {
@@ -850,6 +881,24 @@ typedef enum EQLabelTypes {
 	std::map<EQLabelTypes, eStatEntry> statLabelMappings;
 	std::map<eStatEntry, int64_t> statEntries;
 
+	// Crystal Quest: may this character have the skill, per the server's list (keys 203-206)? With the
+	// Bard shell the client's Bard skill caps row holds every class's skills, so without this a White Mage
+	// would see Monk's Mend. No list from the server -> no opinion (true), so the client decides as before.
+	bool CQ_ServerAllowsSkill(int skillId)
+	{
+		if (skillId < 0 || skillId >= 128)
+			return true;
+		bool any = false;
+		for (uint32_t k = CQ_KEY_SKILLS_FIRST; k <= CQ_KEY_SKILLS_LAST; ++k)
+			if (statEntries.find((eStatEntry)k) != statEntries.end()) { any = true; break; }
+		if (!any)
+			return true;
+		auto it = statEntries.find((eStatEntry)(CQ_KEY_SKILLS_FIRST + skillId / 32));
+		if (it == statEntries.end())
+			return false;
+		return ((static_cast<uint64_t>(it->second) >> (skillId % 32)) & 1u) != 0;
+	}
+
 
 	std::string GetStringRepresentationOfStat(eStatEntry statType)
 	{
@@ -861,7 +910,8 @@ typedef enum EQLabelTypes {
 			return strStream.str();
 		}
 
-		return " ";
+		// Crystal Quest: empty (not NMS's " ") so a missing stat never replaces the client's text.
+		return "";
 	}
 
 	// NMS: Safely returns the client-side base class name for a RoF2 class ID, rejecting invalid values.
@@ -876,7 +926,29 @@ typedef enum EQLabelTypes {
 
 
 	// NMS: Builds a multiline, class title list from the multiclass bitmask using player level.
+	// Crystal Quest: the class label reads "<MAIN>/<SUB><sub level>" (FFXI style, e.g. "WHM/DRG10"),
+	// from the server's main/sub keys. Empty when they aren't sent, so the client's own class text stays.
 	std::string GetStringRepresentationOfClass()
+	{
+		auto mainItr = statEntries.find((eStatEntry)CQ_KEY_MAIN_CLASS);
+		if (mainItr == statEntries.end() || mainItr->second < 1 || mainItr->second > 16)
+			return "";
+
+		std::string text = CQ_JobCode[(int)mainItr->second];
+		auto subItr = statEntries.find((eStatEntry)CQ_KEY_SUB_CLASS);
+		if (subItr != statEntries.end() && subItr->second >= 1 && subItr->second <= 16)
+		{
+			text += "/";
+			text += CQ_JobCode[(int)subItr->second];
+			auto lvlItr = statEntries.find((eStatEntry)CQ_KEY_SUB_LEVEL);
+			if (lvlItr != statEntries.end() && lvlItr->second > 0)
+				text += std::to_string((int)lvlItr->second);
+		}
+		return text;
+	}
+
+	// NMS original (multiline class titles from the bitmask), kept for reference; unused.
+	std::string NMS_GetStringRepresentationOfClass()
 	{
 		auto itr = statEntries.find(eStatClassesBitmask);
 		if (itr == statEntries.end())
@@ -1061,8 +1133,8 @@ std::string EQGaugeLabelFunction(eStatEntry curStat, eStatEntry maxStat, int* ou
 
 	if (statItrCur == statEntries.end() || statItrMax == statEntries.end())
 	{
-		*outVal = 0;
-		return " ";
+		// Crystal Quest: no server value yet -> keep the client's own fill (NMS set 0, an empty bar).
+		return "";
 	}
 
 	auto statCur = statItrCur->second;
@@ -1124,8 +1196,8 @@ PLUGIN_API BOOL OnRecvServerAuthStatLabelPacket(DWORD Type, PVOID Packet, DWORD 
 		uint32_t key = incValues->entries[i].statKey;
 		uint64_t val = incValues->entries[i].statValue;
 
-		// Existing storage logic
-		if (key == 0 || key >= eStatMax)
+		// Existing storage logic (plus the Crystal Quest keys 200-206)
+		if (key == 0 || (key >= eStatMax && (key < CQ_KEY_MAIN_CLASS || key > CQ_KEY_SKILLS_LAST)))
 			continue;
 
 		statEntries[(eStatEntry)key] = val;
@@ -1352,6 +1424,12 @@ int __cdecl GetLabelFromEQ_Detour(int EQType, class CXStr* out, bool* arg3, unsi
 	if (!out || !out->Ptr)
 		return ret;
 
+	// Crystal Quest: until the server sends full stats (max HP is the marker), every label keeps the
+	// client's own text; NMS blanked them (" / ") when a stat was missing. The class label is separate:
+	// it fills in from the main/sub keys and falls back to the client's text on its own.
+	if (EQType != EQLabelTypes::Class && statEntries.find(eStatMaxHP) == statEntries.end())
+		return ret;
+
 	
 	if (EQType == EQLabelTypes::HitPointPercentage)
 	{
@@ -1448,6 +1526,11 @@ public:
 
 		auto iter = eqTypesMap.find((EQLabelTypes)pThisLabel->SidlPiece);
 		if (iter == eqTypesMap.end())
+			return;
+
+		// Crystal Quest: same rule as GetLabelFromEQ_Detour. Without full server stats (max HP is the marker),
+		// leave the client's text alone; NMS overwrote it with " " here, which blanked every stat.
+		if (iter->first != EQLabelTypes::Class && statEntries.find(eStatMaxHP) == statEntries.end())
 			return;
 
 		auto func = iter->second;

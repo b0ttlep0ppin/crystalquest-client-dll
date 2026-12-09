@@ -580,7 +580,7 @@ void InitializeMQ2Commands()
     for (i=0;pCmdListOrig[i].fAddress != 0;i++) {
         if (!strcmp(pCmdListOrig[i].szName,"/who")) {
             cmdWho  = (fEQCommand)pCmdListOrig[i].fAddress;
-            AddCommand("/",pCmdListOrig[i].fAddress,TRUE,1,1); // make sure / does EQ who by default
+            AddCommand("/",pCmdListOrig[i].fAddress,TRUE,0,1); // make sure / does EQ who by default (Crystal Quest: no parse)
         } else if (!strcmp(pCmdListOrig[i].szName,"/whotarget")) {
             cmdWhoTarget  = (fEQCommand)pCmdListOrig[i].fAddress;
         } else if (!strcmp(pCmdListOrig[i].szName,"/location")) {
@@ -598,16 +598,16 @@ void InitializeMQ2Commands()
         } else if (!strcmp(pCmdListOrig[i].szName,"/cast")) {
             cmdCast = (fEQCommand)pCmdListOrig[i].fAddress;
         }
-        AddCommand(pCmdListOrig[i].szName,pCmdListOrig[i].fAddress,TRUE,1,1);
+        AddCommand(pCmdListOrig[i].szName,pCmdListOrig[i].fAddress,TRUE,0,1); // Crystal Quest: no ${...} parse
     }    
 
 
 
     // Add MQ commands...
     struct _NEWCOMMANDLIST { PCHAR szCommand; fEQCommand pFunc; BOOL Parse; BOOL InGame;} NewCommands[] = {
-        {"/who",        SuperWho,1,1},
-        {"/fov",        CmdFov,  1,1},
-        {"/camera",     CmdFov,  1,1},
+        // Crystal Quest: MacroQuest's SuperWho /who removed (it can list a zone's NPCs: named, coffers); EQ's own /who stays.
+        {"/fov",        CmdFov,  0,1},
+        {"/camera",     CmdFov,  0,1},
        {NULL, NULL, 0, 1},
     };
 

@@ -19,6 +19,7 @@ GNU General Public License for more details.
 
 //#define DEBUG_TRY 1
 #include "MQ2Main.h"
+#include <map>
 #ifndef ISXEQ_LEGACY
 
 BOOL ProcessPending=false;
@@ -282,6 +283,38 @@ CAPTIONCOLOR CaptionColors[]=
 };
 
 #ifndef ISXEQ_LEGACY
+// Crystal Quest: Hardcore / Self-Found name colors. The zone's Lua (global_player.lua cq_share_player_flags) sends
+// opcode 0x1343: uint32 mode (1 = the zone's full list, 0 = an update), uint32 count, then count x { uint32 spawn id,
+// uint32 flags }, flag 1 = Hardcore, 2 = Self-Found. Kept per spawn id; a full list replaces everything (new zone).
+static std::map<DWORD, DWORD> g_cqPlayerFlags;
+static const DWORD CQ_HARDCORE_NAME_COLOR  = 0xFFFF4040; // red
+static const DWORD CQ_SELFFOUND_NAME_COLOR = 0xFFFFC832; // gold
+static const DWORD CQ_HCSSF_NAME_COLOR     = 0xFFB46EFF; // purple (Hardcore + Self-Found)
+
+void CQ_OnPlayerFlagsPacket(const char *buf, size_t size)
+{
+    if (!buf || size < 8)
+        return;
+    const uint32_t mode = *(const uint32_t *)buf;
+    const uint32_t count = *(const uint32_t *)(buf + 4);
+    if (count > 4000 || size < 8 + (size_t)count * 8)
+        return;
+    if (mode == 1)
+        g_cqPlayerFlags.clear();
+    for (uint32_t i = 0; i < count; ++i) {
+        const DWORD id = *(const uint32_t *)(buf + 8 + i * 8);
+        const DWORD flags = *(const uint32_t *)(buf + 12 + i * 8) & 3;
+        if (flags)
+            g_cqPlayerFlags[id] = flags;
+        else
+            g_cqPlayerFlags.erase(id);
+    }
+}
+
+// Crystal Quest: companion (bot) name color. Bots carry the mercenary flag (zone bot.cpp Bot::FillSpawnStruct
+// sets IsMercenary = 1) and arrive as player-type spawns. ARGB.
+static const DWORD CQ_COMPANION_NAME_COLOR = 0xFFFF80C8; // pink
+
 VOID SetNameSpriteTint(PSPAWNINFO pSpawn)
 {
     if (!gMQCaptions) return;
@@ -290,6 +323,21 @@ VOID SetNameSpriteTint(PSPAWNINFO pSpawn)
     switch(GetSpawnType(pSpawn))
     {
     case PC:
+        if (pSpawn->Mercenary) // Crystal Quest: companions
+        {
+            NewColor = CQ_COMPANION_NAME_COLOR;
+            break;
+        }
+        if (!pSpawn->Trader) // Crystal Quest: Hardcore / Self-Found players (traders keep the trader color)
+        {
+            auto cq = g_cqPlayerFlags.find(pSpawn->SpawnID);
+            if (cq != g_cqPlayerFlags.end())
+            {
+                NewColor = cq->second == 3 ? CQ_HCSSF_NAME_COLOR
+                         : cq->second == 1 ? CQ_HARDCORE_NAME_COLOR : CQ_SELFFOUND_NAME_COLOR;
+                break;
+            }
+        }
         /*
         #define CC_PC                0
         #define CC_PCConColor        1
@@ -377,8 +425,10 @@ VOID SetNameSpriteTint(PSPAWNINFO pSpawn)
             return;
         }
         break;
+    case MERCENARY: // Crystal Quest: companions, should one ever arrive as an NPC-type spawn
+        NewColor = CQ_COMPANION_NAME_COLOR;
+        break;
     case OBJECT:
-    case MERCENARY:
     case UNTARGETABLE:
         ((EQPlayerHook*)pSpawn)->SetNameSpriteTint_Trampoline();
         return;

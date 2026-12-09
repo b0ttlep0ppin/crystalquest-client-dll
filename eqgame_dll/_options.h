@@ -41,7 +41,7 @@ bool isPatchmeDisabled = true;
 // isSaylinkFixEnabled if set to true, expands the item/say-link parser from 5 to 8 digit IDs so this
 // server's Bazaar/trader/quest saylinks render as clickable links instead of [00000...] garbage.
 // Required for this server (stock RoF2 only parses 5-digit link IDs); leave true.
-bool isSaylinkFixEnabled = true;
+bool isSaylinkFixEnabled = false; // Crystal Quest: off (our server sends stock 5-digit links)
 
 // isFoodDrinkSpamDisabled if set to true will stop you are hungry/thirsty messages to display on client. If server side isn't disabled, you can still get negative effects.
 bool isFoodDrinkSpamDisabled = false;
@@ -69,7 +69,7 @@ bool isOldModelHorseSupportEnabled = false;
 bool isAllowIllegalAugmentsEnabled = false;
 
 // isAAEnabledAtLvl1 if set to true will bypass the level requirements for purchasing AAs via memory patching
-bool isAAEnabledAtLvl1 = true;
+bool isAAEnabledAtLvl1 = true; // Crystal Quest: ON (2026-12-08) so the AA window (AA exp on/off, AA labels) works below 51 instead of #aaxp; the server still enforces AA purchase levels
 
 // isToggleSpellBookOnScribeEnabled if set to true will automatically open the spell book window when a player
 // right-clicks a spell scroll to scribe it. Requires Spells:AllowSpellMemorizeFromItem=true on the server.

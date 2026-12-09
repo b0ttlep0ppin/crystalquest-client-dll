@@ -240,10 +240,10 @@ void InitializeMQ2Windows()
     EzDetour(CXWndManager__RemoveWnd,&CXWndManagerHook::RemoveWnd_Detour,&CXWndManagerHook::RemoveWnd_Trampoline);
 
 #ifndef ISXEQ
-    AddCommand("/windows",ListWindows,false,true,false);
-    AddCommand("/notify",WndNotify,false,true,false);
-    AddCommand("/itemnotify",ItemNotify,false,true,false);
-    AddCommand("/itemslots",ListItemSlots,false,true,false);
+    // AddCommand("/windows",ListWindows,false,true,false); // Crystal Quest: UI automation commands removed
+    // AddCommand("/notify",WndNotify,false,true,false); // Crystal Quest: UI automation commands removed
+    // AddCommand("/itemnotify",ItemNotify,false,true,false); // Crystal Quest: UI automation commands removed
+    // AddCommand("/itemslots",ListItemSlots,false,true,false); // Crystal Quest: UI automation commands removed
 #else
     pISInterface->AddCommand("EQWindows",ListWindows);
     pISInterface->AddCommand("EQNotify",WndNotify);
