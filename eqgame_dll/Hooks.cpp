@@ -1223,6 +1223,30 @@ BYTE GetSpoofClassForSkill(int skillId)
 // Crystal Quest: the server's list of skills this character may have (MQ2Labels.cpp, keys 203-206).
 extern bool CQ_ServerAllowsSkill(int skillId);
 
+// Crystal Quest 2026-12-09 (user: "skill caps in the skills window seem to show the cap for subjob skills as if they
+// would be full class ... 30 mnk/thf has 115 max parry"): with a sub job the client is a Bard, and its Bard skill caps
+// row holds every class's best cap, so the skills window showed that at the full level. For the character's own class
+// and level, CSkillMgr::GetSkillCap now answers with the server's real cap (MQ2Labels keys 300-399: the better of the
+// main job at its level and the sub job at half).
+#define CSkillMgr__GetSkillCap_cq_x 0x5BAEC0
+using GetSkillCap_t = unsigned long(__fastcall*)(void*, void*, void*, int, int, int, bool, bool, bool);
+DETOUR_TRAMPOLINE_EMPTY(
+	unsigned long __fastcall GetSkillCap_Trampoline(void*, void*, void*, int, int, int, bool, bool, bool)
+);
+extern bool CQ_ServerSkillCap(int skillId, unsigned long& cap);
+extern volatile DWORD g_cqMainClassForArt;
+static unsigned long __fastcall GetSkillCap_Detour(void* pThis, void* pEdx, void* pChar, int level, int cls, int skill,
+	bool b1, bool b2, bool b3)
+{
+	if (g_cqMainClassForArt && cls == 8 && pLocalPlayer && level == ((PSPAWNINFO)pLocalPlayer)->Level)
+	{
+		unsigned long cap = 0;
+		if (CQ_ServerSkillCap(skill, cap))
+			return cap;
+	}
+	return GetSkillCap_Trampoline(pThis, pEdx, pChar, level, cls, skill, b1, b2, b3);
+}
+
 // Crystal Quest 2026-12-09 (user: "I see the bard class icon"): the inventory window names its class picture
 // "A_ClassAnim%02d" from the local spawn's class byte (+0xEB8, at 0x693DD4), which is the Bard shell for a character
 // with a sub job. This stub takes the server's main class instead (MQ2Labels g_cqMainClassForArt), else the byte.
@@ -1981,6 +2005,13 @@ bool InstallD3D9Hooks()
 					(CanUseMemorizedSpellSlot_t)CanUseMemorizedSpellSlot_Detour,
 					(CanUseMemorizedSpellSlot_t)CanUseMemorizedSpellSlot_Trampoline,
 					"CharacterZoneClient::CanUseMemorizedSpellSlot");
+
+				// Crystal Quest: skill caps shown for a sub-job character come from the server
+				InstallDetour(
+					CSkillMgr__GetSkillCap_cq_x - 0x400000 + baseAddress,
+					(GetSkillCap_t)GetSkillCap_Detour,
+					(GetSkillCap_t)GetSkillCap_Trampoline,
+					"CSkillMgr::GetSkillCap");
 
 				// -------------------------------
 				// NMS: Hook for PcZoneClient::CanEquipItem to fix yellow tint on items in inventory when player is not the correct race or deity

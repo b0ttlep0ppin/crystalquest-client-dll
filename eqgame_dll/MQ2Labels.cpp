@@ -44,6 +44,9 @@ static constexpr uint32_t CQ_KEY_SUB_LEVEL  = 202;
 // per key: 203 = skills 0-31, 204 = 32-63, 205 = 64-95, 206 = 96-127.
 static constexpr uint32_t CQ_KEY_SKILLS_FIRST = 203;
 static constexpr uint32_t CQ_KEY_SKILLS_LAST  = 206;
+// Crystal Quest 2026-12-09: keys 300-399 = the server's real cap of skill (key - 300) for a sub-job character
+static constexpr uint32_t CQ_KEY_SKILLCAP_FIRST = 300;
+static constexpr uint32_t CQ_KEY_SKILLCAP_LAST  = 399;
 
 // NMS: 3-letter abbreviations
 static const char* ClassAbbr[17] =
@@ -904,6 +907,18 @@ typedef enum EQLabelTypes {
 	}
 
 
+	// Crystal Quest 2026-12-09: the server's real cap for this skill (keys 300-399), sent for a sub-job character.
+	bool CQ_ServerSkillCap(int skillId, unsigned long& cap)
+	{
+		if (skillId < 0 || skillId > (int)(CQ_KEY_SKILLCAP_LAST - CQ_KEY_SKILLCAP_FIRST))
+			return false;
+		auto it = statEntries.find((eStatEntry)(CQ_KEY_SKILLCAP_FIRST + skillId));
+		if (it == statEntries.end() || it->second < 0)
+			return false;
+		cap = static_cast<unsigned long>(it->second);
+		return true;
+	}
+
 	std::string GetStringRepresentationOfStat(eStatEntry statType)
 	{
 		auto statItr = statEntries.find(statType);
@@ -1217,7 +1232,8 @@ PLUGIN_API BOOL OnRecvServerAuthStatLabelPacket(DWORD Type, PVOID Packet, DWORD 
 		uint64_t val = incValues->entries[i].statValue;
 
 		// Existing storage logic (plus the Crystal Quest keys 200-206)
-		if (key == 0 || (key >= eStatMax && (key < CQ_KEY_MAIN_CLASS || key > CQ_KEY_SKILLS_LAST)))
+		if (key == 0 || (key >= eStatMax && (key < CQ_KEY_MAIN_CLASS || key > CQ_KEY_SKILLS_LAST) &&
+			(key < CQ_KEY_SKILLCAP_FIRST || key > CQ_KEY_SKILLCAP_LAST)))
 			continue;
 
 		statEntries[(eStatEntry)key] = val;
