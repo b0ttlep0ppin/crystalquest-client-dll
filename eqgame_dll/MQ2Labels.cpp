@@ -914,6 +914,17 @@ typedef enum EQLabelTypes {
 			return strStream.str();
 		}
 
+		// Crystal Quest 2026-12-09: the server sends only max HP / mana / endurance (keys 5-7; current values arrive
+		// through the normal update packets), so a "current / max" label falls back to the client's own current value.
+		if (pCharData1) {
+			switch (statType) {
+				case eStatCurHP:    return std::to_string(pCharData1->Cur_HP(0));
+				case eStatCurMana:  return std::to_string(pCharData1->Cur_Mana(0));
+				case eStatCurEndur: return std::to_string(pCharData1->Cur_Endurance(0));
+				default: break;
+			}
+		}
+
 		// Crystal Quest: empty (not NMS's " ") so a missing stat never replaces the client's text.
 		return "";
 	}
@@ -1025,6 +1036,25 @@ static std::string GetClassAbbreviationString()
 }
 
 // NMS: Builds a multiline list of 3-letter class abbreviations from the multiclass bitmask for UI display.
+// Crystal Quest 2026-12-09: a stat's value from the server, or for a current HP / mana / endurance value the client's
+// own (the server sends only the max values). False when there is neither.
+static bool CQ_StatValue(eStatEntry stat, int64_t& out)
+{
+	auto itr = statEntries.find(stat);
+	if (itr != statEntries.end()) {
+		out = itr->second;
+		return true;
+	}
+	if (!pCharData1)
+		return false;
+	switch (stat) {
+		case eStatCurHP:    out = pCharData1->Cur_HP(0); return true;
+		case eStatCurMana:  out = pCharData1->Cur_Mana(0); return true;
+		case eStatCurEndur: out = pCharData1->Cur_Endurance(0); return true;
+		default:            return false;
+	}
+}
+
 std::string EQDualManaLabelFunction(EQLabelTypes LabelID)
 {
 	if (LabelID >= EQLabelTypesMax)
@@ -1050,14 +1080,9 @@ std::string EQHPPercentageLabelFunction(EQLabelTypes LabelID)
 	if (LabelID >= EQLabelTypesMax)
 		return " ";
 
-	auto statItrCur = statEntries.find(eStatCurHP);
-	auto statItrMax = statEntries.find(eStatMaxHP);
-
-	if (statItrCur == statEntries.end() || statItrMax == statEntries.end())
-		return " ";
-
-	auto statCur = statItrCur->second;
-	auto statMax = statItrMax->second;
+	int64_t statCur = 0, statMax = 0;
+	if (!CQ_StatValue(eStatCurHP, statCur) || !CQ_StatValue(eStatMaxHP, statMax))
+		return ""; // Crystal Quest: keep the client's text
 
 	if (statMax <= 0 || statCur < 0)
 		return " ";
@@ -1078,14 +1103,9 @@ std::string EQManaPercentageLabelFunction(EQLabelTypes LabelID)
 	if (LabelID >= EQLabelTypesMax)
 		return " ";
 
-	auto statItrCur = statEntries.find(eStatCurMana);
-	auto statItrMax = statEntries.find(eStatMaxMana);
-
-	if (statItrCur == statEntries.end() || statItrMax == statEntries.end())
-		return " ";
-
-	auto statCur = statItrCur->second;
-	auto statMax = statItrMax->second;
+	int64_t statCur = 0, statMax = 0;
+	if (!CQ_StatValue(eStatCurMana, statCur) || !CQ_StatValue(eStatMaxMana, statMax))
+		return ""; // Crystal Quest: keep the client's text
 
 	if (statMax <= 0 || statCur < 0)
 		return " ";
@@ -1105,14 +1125,9 @@ std::string EQEndurPercentageLabelFunction(EQLabelTypes LabelID)
 	if (LabelID >= EQLabelTypesMax)
 		return " ";
 
-	auto statItrCur = statEntries.find(eStatCurEndur);
-	auto statItrMax = statEntries.find(eStatMaxEndur);
-
-	if (statItrCur == statEntries.end() || statItrMax == statEntries.end())
-		return " ";
-
-	auto statCur = statItrCur->second;
-	auto statMax = statItrMax->second;
+	int64_t statCur = 0, statMax = 0;
+	if (!CQ_StatValue(eStatCurEndur, statCur) || !CQ_StatValue(eStatMaxEndur, statMax))
+		return ""; // Crystal Quest: keep the client's text
 
 	if (statMax <= 0 || statCur < 0)
 		return " ";

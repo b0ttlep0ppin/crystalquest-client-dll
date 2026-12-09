@@ -316,6 +316,24 @@ void CQ_OnPlayerFlagsPacket(const char *buf, size_t size)
 // sets IsMercenary = 1) and arrive as player-type spawns. ARGB.
 static const DWORD CQ_COMPANION_NAME_COLOR = 0xFFFF80C8; // pink
 
+// Crystal Quest: this spawn's own name color (companion, Hardcore / Self-Found player), or 0 for the normal rules.
+static DWORD CQ_CustomNameColor(PSPAWNINFO pSpawn)
+{
+    if (!pSpawn)
+        return 0;
+    const DWORD type = GetSpawnType(pSpawn);
+    if (type == MERCENARY || (type == PC && pSpawn->Mercenary))
+        return CQ_COMPANION_NAME_COLOR;
+    if (type == PC && !pSpawn->Trader)
+    {
+        auto cq = g_cqPlayerFlags.find(pSpawn->SpawnID);
+        if (cq != g_cqPlayerFlags.end())
+            return cq->second == 3 ? CQ_HCSSF_NAME_COLOR
+                 : cq->second == 1 ? CQ_HARDCORE_NAME_COLOR : CQ_SELFFOUND_NAME_COLOR;
+    }
+    return 0;
+}
+
 VOID SetNameSpriteTint(PSPAWNINFO pSpawn)
 {
     if (!gMQCaptions) return;
@@ -600,7 +618,19 @@ VOID UpdateMQ2SpawnSort()
     if (pTarget)
     {
         LastTarget=((PSPAWNINFO)pTarget)->SpawnID;
-        ((EQPlayerHook*)pTarget)->SetNameSpriteTint_Trampoline();
+        // Crystal Quest 2026-12-09 (user: a targeted Hardcore + Self-Found player blinked blue, not yellow): the
+        // client's own target tint blinks in the stock colors, so a spawn with a Crystal Quest color blinks between
+        // that color and white instead.
+        const DWORD cqColor = CQ_CustomNameColor((PSPAWNINFO)pTarget);
+        if (cqColor && gMQCaptions)
+        {
+            DWORD shown = ((GetTickCount() / 500) % 2) ? cqColor : 0xFFFFFFFF;
+            DebugTry(((CActorEx *)((PSPAWNINFO)pTarget)->pcactorex)->SetNameColor(shown));
+        }
+        else
+        {
+            ((EQPlayerHook*)pTarget)->SetNameSpriteTint_Trampoline();
+        }
         SetNameSpriteState((PSPAWNINFO)pTarget,true);
     }
 }
