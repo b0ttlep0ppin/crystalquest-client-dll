@@ -9,6 +9,10 @@
 #include <cstdint>
 #include "core_log.h"
 
+// Crystal Quest 2026-12-09: the server's main class (key 200) for the inventory class picture (Hooks.cpp
+// CQ_ClassArtStub); 0 = no sub job / not sent, so the client's own class byte is used.
+volatile DWORD g_cqMainClassForArt = 0;
+
 
 // Crystal Quest: FF job codes by EQ class id, for the main/sub class label (e.g. "WHM/DRG10").
 static const char* CQ_JobCode[17] =
@@ -1191,6 +1195,7 @@ PLUGIN_API BOOL OnRecvServerAuthStatLabelPacket(DWORD Type, PVOID Packet, DWORD 
 	if (incValues->count * sizeof(ServerAuthStatEntry_Struct) != (Size - 4))
 		return true;
 
+	bool cqSawMainClass = false, cqSawSkills = false;
 	for (uint32_t i = 0; i < incValues->count; ++i)
 	{
 		uint32_t key = incValues->entries[i].statKey;
@@ -1201,7 +1206,16 @@ PLUGIN_API BOOL OnRecvServerAuthStatLabelPacket(DWORD Type, PVOID Packet, DWORD 
 			continue;
 
 		statEntries[(eStatEntry)key] = val;
+		if (key == CQ_KEY_MAIN_CLASS) {
+			cqSawMainClass = true;
+			g_cqMainClassForArt = (val >= 1 && val <= 16) ? (DWORD)val : 0;
+		}
+		if (key > CQ_KEY_SUB_LEVEL && key <= CQ_KEY_SKILLS_LAST)
+			cqSawSkills = true;
 	}
+	// The server's own packet (it always holds the skill keys) without a main class = no sub job any more.
+	if (cqSawSkills && !cqSawMainClass)
+		g_cqMainClassForArt = 0;
 
 	if (pLocalPlayer)
 	{

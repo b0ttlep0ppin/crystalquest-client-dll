@@ -287,9 +287,10 @@ CAPTIONCOLOR CaptionColors[]=
 // opcode 0x1343: uint32 mode (1 = the zone's full list, 0 = an update), uint32 count, then count x { uint32 spawn id,
 // uint32 flags }, flag 1 = Hardcore, 2 = Self-Found. Kept per spawn id; a full list replaces everything (new zone).
 static std::map<DWORD, DWORD> g_cqPlayerFlags;
-static const DWORD CQ_HARDCORE_NAME_COLOR  = 0xFFFF4040; // red
-static const DWORD CQ_SELFFOUND_NAME_COLOR = 0xFFFFC832; // gold
-static const DWORD CQ_HCSSF_NAME_COLOR     = 0xFFB46EFF; // purple (Hardcore + Self-Found)
+// user 2026-12-09: Self-Found cyan, Hardcore orange, both yellow (was red / gold / purple)
+static const DWORD CQ_HARDCORE_NAME_COLOR  = 0xFFFF8C00; // orange
+static const DWORD CQ_SELFFOUND_NAME_COLOR = 0xFF00FFFF; // cyan
+static const DWORD CQ_HCSSF_NAME_COLOR     = 0xFFFFFF00; // yellow (Hardcore + Self-Found)
 
 void CQ_OnPlayerFlagsPacket(const char *buf, size_t size)
 {

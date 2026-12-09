@@ -1223,6 +1223,23 @@ BYTE GetSpoofClassForSkill(int skillId)
 // Crystal Quest: the server's list of skills this character may have (MQ2Labels.cpp, keys 203-206).
 extern bool CQ_ServerAllowsSkill(int skillId);
 
+// Crystal Quest 2026-12-09 (user: "I see the bard class icon"): the inventory window names its class picture
+// "A_ClassAnim%02d" from the local spawn's class byte (+0xEB8, at 0x693DD4), which is the Bard shell for a character
+// with a sub job. This stub takes the server's main class instead (MQ2Labels g_cqMainClassForArt), else the byte.
+extern volatile DWORD g_cqMainClassForArt;
+static DWORD g_cqClassArtReturn = 0;
+static __declspec(naked) void CQ_ClassArtStub()
+{
+	__asm {
+		movzx eax, byte ptr [eax + 0xEB8]
+		cmp g_cqMainClassForArt, 0
+		je cq_done
+		mov eax, g_cqMainClassForArt
+	cq_done:
+		jmp g_cqClassArtReturn
+	}
+}
+
 // NMS: CSkillMgr::IsAvailable Detour
 static bool __fastcall CSkillMgr__IsAvailable_Detour(void* pThis, void* pEdx, int skillId)
 {
@@ -2267,6 +2284,20 @@ bool InstallD3D9Hooks()
 					extern void PatchA(LPVOID address, const void* dwValue, SIZE_T dwBytes);
 					static const unsigned char kNops[2] = { 0x90, 0x90 };
 					PatchA((LPVOID)(0x0045EA0F - 0x400000 + baseAddress), kNops, 2);
+				}
+				// Crystal Quest: inventory class picture by main job (see CQ_ClassArtStub). 0x693DD4 holds the 7-byte
+				// `movzx eax, byte [eax+0xEB8]`; it becomes `jmp stub` + 2 NOPs, and the stub jumps back to 0x693DDB.
+				{
+					extern void PatchA(LPVOID address, const void* dwValue, SIZE_T dwBytes);
+					const DWORD at = 0x00693DD4 - 0x400000 + baseAddress;
+					const unsigned char expect[7] = { 0x0F, 0xB6, 0x80, 0xB8, 0x0E, 0x00, 0x00 };
+					if (memcmp((const void*)at, expect, sizeof(expect)) == 0) {
+						g_cqClassArtReturn = 0x00693DDB - 0x400000 + baseAddress;
+						unsigned char jmp[7] = { 0xE9, 0, 0, 0, 0, 0x90, 0x90 };
+						const DWORD rel = (DWORD)&CQ_ClassArtStub - (at + 5);
+						memcpy(jmp + 1, &rel, 4);
+						PatchA((LPVOID)at, jmp, sizeof(jmp));
+					}
 				}
 
 
