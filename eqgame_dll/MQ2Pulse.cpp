@@ -434,7 +434,11 @@ void Heartbeat()
         bool shouldCastingSpoof = false;
         BYTE castingTargetClass = 0;
 
-        if (isCurrentlyCasting && pPlayer->CastingData.SpellSlot != 0xFF)
+        // Crystal Quest 2026-12-09 (user: no cast bar when clicking Origin as MNK/DRG): AA and item casts don't come from
+        // a spell gem (SpellSlot 0xFF), and NMS only spoofed gem casts, so they were cast as the Bard shell. Every cast
+        // is checked now, and a spell none of the character's jobs lists (an item click) casts as the server's main job.
+        extern volatile DWORD g_cqMainClassForArt;
+        if (isCurrentlyCasting)
         {
             PSPELL pSpell = GetSpellByID(pPlayer->CastingData.SpellID);
             if (pSpell)
@@ -455,6 +459,11 @@ void Heartbeat()
                                 break;
                             }
                         }
+                    }
+                    if (!shouldCastingSpoof && g_cqMainClassForArt >= 1 && g_cqMainClassForArt <= 16 && g_cqMainClassForArt != 8)
+                    {
+                        castingTargetClass = (BYTE)g_cqMainClassForArt;
+                        shouldCastingSpoof = true;
                     }
                 }
             }
