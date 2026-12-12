@@ -1354,15 +1354,9 @@ static bool __fastcall CSkillMgr__IsAvailable_Detour(void* pThis, void* pEdx, in
 		}
 	}
 
-	extern uint32_t g_cauth_bitmask;
-	if (skillId == 53) // Tracking
-	{
-		if (g_cauth_bitmask != 0)
-		{
-			bool canTrack = (g_cauth_bitmask & 0xA8u) != 0; // Ranger (Bit 3), Druid (Bit 5), Bard (Bit 7)
-			if (!canTrack) return false;
-		}
-	}
+	// Crystal Quest 2026-12-12: NMS also gated Tracking (53) here to Ranger/Druid/Bard jobs (mask 0xA8). Here only Beast
+	// Master tracks, so a Beast Master with a sub job was told "You will never be able to acquire that skill" at the
+	// guildmaster. CQ_ServerAllowsSkill above already follows the server's skill caps, Tracking included.
 
 	BYTE spoofClass = GetSpoofClassForSkill(skillId);
 	if (spoofClass > 0 && pLocalPlayer)
@@ -1508,15 +1502,7 @@ static bool __fastcall CharacterZoneClient__HasSkill_Detour(void* pThis, void* p
 		}
 	}
 
-	extern uint32_t g_cauth_bitmask;
-	if (skillId == 53) // Tracking
-	{
-		if (g_cauth_bitmask != 0)
-		{
-			bool canTrack = (g_cauth_bitmask & 0xA8u) != 0; // Ranger (Bit 3), Druid (Bit 5), Bard (Bit 7)
-			if (!canTrack) return false;
-		}
-	}
+	// Crystal Quest 2026-12-12: the NMS Tracking gate (Ranger/Druid/Bard only) is gone, see CSkillMgr__IsAvailable_Detour.
 
 	BYTE spoofClass = GetSpoofClassForSkill(skillId);
 	if (spoofClass > 0 && pLocalPlayer)
