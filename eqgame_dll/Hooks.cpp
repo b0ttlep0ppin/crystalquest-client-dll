@@ -1019,6 +1019,60 @@ static bool IsCursorScrollMatchingSpellID(DWORD spellID)
 	return false;
 }
 
+// Crystal Quest 2026-12-11 (user: "if you fail to scribe a spell because its too high level, it seems to lock you out
+// of clicking or certain other inputs (maybe escape?) until you zone"): the scribe spoof (class + level 100) and the
+// cursor-scroll override below let the client ask the server to scribe ANY scroll. The server refuses one the
+// character can't use yet and sends nothing back (zone OPMemorizeSpell), so the client waited for that reply until it
+// zoned. Check here the way the server does -- the main job at its level, or the sub job at half its level
+// (Client::SubjobCanUseSpell) -- and never start a scribe the server will refuse.
+extern int CQ_SubJobClass();
+extern volatile DWORD g_cqMainClassForArt;
+
+struct CQScribeCheck {
+	bool ok;         // the character can scribe it now
+	int  mainLevel;  // level the main job needs (255 = the main job can't use it)
+	int  subLevel;   // level the sub job needs (255 = no sub job, or the sub job can't use it)
+	bool hasSub;
+};
+
+// level = the character's real level (not the scribe spoof's 100)
+static CQScribeCheck CQ_CheckScribe(PSPELL pSpell, int level)
+{
+	CQScribeCheck c = { true, 255, 255, false };
+	if (!pSpell || !pLocalPlayer || g_cauth_bitmask == 0)
+		return c;   // no Crystal Quest server data: leave it to the client
+	const int mainClass = g_cqMainClassForArt ? (int)g_cqMainClassForArt : (int)((PSPAWNINFO)pLocalPlayer)->Class;
+	if (mainClass < 1 || mainClass > 16)
+		return c;
+	const int subClass = CQ_SubJobClass();
+	const int m = pSpell->Level[mainClass - 1];
+	const int s = subClass ? pSpell->Level[subClass - 1] : 255;
+	const int subJobLevel = (level / 2 > 1) ? level / 2 : 1;   // the server's GetSubClassLevel
+	c.hasSub = subClass != 0;
+	c.ok = m <= level || (subClass && s <= subJobLevel);
+	c.mainLevel = (m <= 100) ? m : 255;
+	c.subLevel = (subClass && s <= 100) ? s : 255;
+	return c;
+}
+
+// The character level at which the sub job reaches subLevel (the sub job is half the character's level).
+static int CQ_SubLevelAsMain(int subLevel)
+{
+	return (subLevel >= 255) ? 255 : (subLevel <= 1 ? 1 : subLevel * 2);
+}
+
+static void CQ_ScribeRefused(PSPELL pSpell, const CQScribeCheck& c)
+{
+	char msg[256];
+	if (c.mainLevel >= 255 && c.subLevel >= 255)
+		sprintf_s(msg, c.hasSub ? "Neither of your jobs can use %s." : "Your job cannot use %s.", pSpell->Name);
+	else if (c.mainLevel <= CQ_SubLevelAsMain(c.subLevel))
+		sprintf_s(msg, "You will have to achieve level %d before you can scribe the %s.", c.mainLevel, pSpell->Name);
+	else
+		sprintf_s(msg, "Your sub job will have to reach level %d before you can scribe the %s.", c.subLevel, pSpell->Name);
+	WriteChatColor(msg, CONCOLOR_RED);
+}
+
 // NMS: Hook for EQ_Spell::GetSpellLevelNeeded to allow multiclass characters to scribe and filter spells of all active archetypes
 static unsigned char __fastcall GetSpellLevelNeeded_Detour(
 	void* pThis,
@@ -1035,6 +1089,20 @@ static unsigned char __fastcall GetSpellLevelNeeded_Detour(
 	if (pThis && IsCursorScrollMatchingSpellID(((EQ_Spell*)pThis)->Data.ID))
 	{
 		overrideActive = true;
+
+		// Crystal Quest 2026-12-11: a scroll on the cursor (dragged onto the book) that the character can't scribe yet
+		// gets the real level it needs, so the client refuses it itself instead of asking the server (see
+		// CQ_CheckScribe). Not while the right-click scribe runs: that path checked before it started.
+		if (!g_scribeInProgress && pLocalPlayer && classID == ((PSPAWNINFO)pLocalPlayer)->Class)
+		{
+			const int level = ((PSPAWNINFO)pLocalPlayer)->Level;
+			CQScribeCheck c = CQ_CheckScribe(&((EQ_Spell*)pThis)->Data, level);
+			if (!c.ok)
+			{
+				int need = c.mainLevel < CQ_SubLevelAsMain(c.subLevel) ? c.mainLevel : CQ_SubLevelAsMain(c.subLevel);
+				return (unsigned char)(need > level ? need : 255);
+			}
+		}
 	}
 
 	unsigned char result = 255;
@@ -1868,6 +1936,19 @@ static void __fastcall CInvSlot__HandleRButtonUp_Detour(void* pThis, void* pEdx,
 						strstr(pItemInfo->Name, "Discipline") ||
 						strstr(pItemInfo->Name, "discipline")
 					));
+			}
+
+			// Crystal Quest 2026-12-11: a spell scroll the character can't scribe yet stops here, before the book opens,
+			// the character sits or the client asks the server (see CQ_CheckScribe).
+			if (!isTome && pItemInfo)
+			{
+				PSPELL pScribeSpell = GetSpellByID(pItemInfo->Scroll.SpellID);
+				CQScribeCheck c = CQ_CheckScribe(pScribeSpell, ((PSPAWNINFO)pLocalPlayer)->Level);
+				if (!c.ok)
+				{
+					CQ_ScribeRefused(pScribeSpell, c);
+					return;
+				}
 			}
 
 			// 1. Instant path for combat tomes/skills: learn instantly with closed spellbook!

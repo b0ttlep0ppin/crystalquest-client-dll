@@ -919,6 +919,18 @@ typedef enum EQLabelTypes {
 		return true;
 	}
 
+	// Crystal Quest 2026-12-11: the sub job's class id (key 201), 0 = none. The server sends the main class (key 200)
+	// only while there is a sub job, so without it a stale key 201 from an earlier sub job is ignored.
+	int CQ_SubJobClass()
+	{
+		if (!g_cqMainClassForArt)
+			return 0;
+		auto it = statEntries.find((eStatEntry)CQ_KEY_SUB_CLASS);
+		if (it == statEntries.end() || it->second < 1 || it->second > 16)
+			return 0;
+		return (int)it->second;
+	}
+
 	std::string GetStringRepresentationOfStat(eStatEntry statType)
 	{
 		auto statItr = statEntries.find(statType);
