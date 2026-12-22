@@ -303,6 +303,41 @@ static bool s_castingOverrideActive = false;
 
 // Removed IsMovementKeyDown() - class spoofing now runs permanently while sneaking/hiding
 
+// Crystal Quest 2026-12-22 (user: "when right clicking the spell book, you can't memorize spells for non-dancer
+// classes, it says required level 255"): the spell gem menu (CCastSpellWnd) and the Combat Abilities menu keep the level
+// of every spell from when the list was built. The client builds them while the character is still loading, before
+// there is a local player and before the server has sent the jobs (0x1338), so with a sub job every spell the Bard
+// shell lacks was listed as level 255. Build both again, with the client's own functions, once the jobs are known:
+// once after each zone-in and again if the jobs change.
+#define CCastSpellWnd__UpdateSpellMenu_x        0x648200
+#define CCombatAbilityWnd__UpdateAbilityMenu_x  0x65B300
+
+static void CQ_RefreshSpellMenus(int gameState)
+{
+    extern uint32_t g_cauth_bitmask;
+    static bool s_built = false;        // built since this zone-in
+    static uint32_t s_builtMask = 0;    // the jobs they were built with
+
+    if (gameState != GAMESTATE_INGAME || !pLocalPlayer || !pCharData || !GetCharInfo2())
+    {
+        s_built = false;
+        return;
+    }
+    if (s_built && s_builtMask == g_cauth_bitmask)
+        return;
+    const bool needed = g_cauth_bitmask != 0 || s_builtMask != 0;   // no sub job, now or before: the client's own is right
+    s_built = true;
+    s_builtMask = g_cauth_bitmask;
+    if (!needed)
+        return;
+
+    using UpdateMenu_t = void(__thiscall*)(void*);
+    if (ppCastSpellWnd && pCastSpellWnd)
+        ((UpdateMenu_t)FixOffset(CCastSpellWnd__UpdateSpellMenu_x))(pCastSpellWnd);
+    if (ppCombatAbilityWnd && pCombatAbilityWnd)
+        ((UpdateMenu_t)FixOffset(CCombatAbilityWnd__UpdateAbilityMenu_x))(pCombatAbilityWnd);
+}
+
 void Heartbeat()
 {
     FixAllSpellRecastTimers();
@@ -357,6 +392,8 @@ void Heartbeat()
         extern void NMSDiscTimers_MaintainBands();
         NMSDiscTimers_MaintainBands();
     }
+
+    CQ_RefreshSpellMenus(GameState);
 
     if (MultiPet* mp = MultiPet::GetInstance())
         mp->OnPulse();
